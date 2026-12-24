@@ -350,7 +350,12 @@ return{init,warm,bench,layer,size,begin,spr,tile,fx,light,wave,end,team,env,get 
 const SND=(()=>{
 let AC=null,out,mus,sfx,echo,lowp,nb,waves={},vol={m:.8,s:1},last={};
 const now=()=>AC.currentTime;
-function init(){if(AC){if(AC.state==='suspended')AC.resume();return}
+/* canción de la portada: archivo aparte (inicio.mp3). Si falta o no carga, suena la versión sintetizada */
+const TR={a:null,bad:false,on:false,v:0,t:0,hid:false};
+function load(){try{const a=new Audio;a.preload='auto';a.loop=true;a.volume=0;a.addEventListener('error',()=>{TR.bad=true;if(M.n==='title')M.s=SONGS.title});a.src='inicio.mp3';TR.a=a}catch(e){TR.bad=true}}
+function trGo(){const a=TR.a;if(!TR.on||TR.bad||!a||TR.hid||!a.paused||vol.m<=0)return;const p=a.play();if(p&&p.catch)p.catch(()=>0)}
+function trTick(){const a=TR.a;if(!a||TR.bad)return;const n=performance.now(),dt=Math.min(.1,(n-TR.t)/1000);TR.t=n;const to=TR.on?vol.m*.75*(TR.dk?.35:1):0;if(TR.v!==to){TR.v=TR.v<to?Math.min(to,TR.v+dt*2.4):Math.max(to,TR.v-dt*1.5);a.volume=clamp(TR.v,0,1)}if(TR.v<=0&&!a.paused&&(!TR.on||vol.m<=0)){a.pause();if(!TR.on)a.currentTime=0}}
+function init(){trGo();if(AC){if(AC.state==='suspended')AC.resume();return}
  try{AC=new(window.AudioContext||window.webkitAudioContext)();const cp=AC.createDynamicsCompressor();cp.threshold.value=-14;cp.ratio.value=5;cp.attack.value=.004;cp.release.value=.18;const sc=AC.createWaveShaper(),cu=new Float32Array(1025);for(let i=0;i<1025;i++){const x=(i-512)/512*2;cu[i]=Math.tanh(x*.95)/Math.tanh(1.9)*.98}sc.curve=cu;const pre=AC.createGain();pre.gain.value=.5;out=AC.createGain();out.gain.value=.85;out.connect(cp).connect(pre).connect(sc).connect(AC.destination);
  lowp=AC.createBiquadFilter();lowp.type='lowpass';lowp.frequency.value=16000;mus=AC.createGain();mus.gain.value=vol.m*.34;mus.connect(lowp).connect(out);sfx=AC.createGain();sfx.gain.value=vol.s*.62;sfx.connect(out);
  const d=AC.createDelay(.6),f=AC.createGain(),l=AC.createBiquadFilter();d.delayTime.value=.19;f.gain.value=.30;l.type='lowpass';l.frequency.value=2600;echo=AC.createGain();echo.gain.value=.34;echo.connect(d);d.connect(l);l.connect(f);f.connect(d);l.connect(lowp);
@@ -396,7 +401,7 @@ function drums(st,t,s){const b=s>>4,q=s&15,fill=(b&7)===7&&q>=8;
  if(st==='epic'){if(q===0||q===3||q===6||q===10)kick(t,.95);if(q===4||q===12)snare(t,1);if(q%2===0)hat(t,.6);if(q===8||q===14)tom(t,130,.7);if(fill)tom(t,260-q*9,.65);return}
  if(st==='boss'){if(q%4===0||q===6||q===14)kick(t,1);if(q===4||q===12)snare(t,1.05);hat(t,q%2?.35:.7);if(fill)snare(t,.35+.04*q);return}
  if(q===0||q===6||q===8)kick(t,.9);if(q===4||q===12)snare(t,.85);if(q%2===0)hat(t,q%4===2?1:.55);if(fill&&q%2===0){snare(t,.45);if(q===14)tom(t,170)}}
-function tick(){if(!AC||!M.s||AC.state!=='running')return;const s=M.s;if(M.t<now()-.25)M.t=now()+.06;
+function tick(){trTick();if(!AC||!M.s||AC.state!=='running')return;const s=M.s;if(M.t<now()-.25)M.t=now()+.06;
  while(M.t<now()+.22){const st=15/s.bpm/(M.fast?1.24:M.tense?1.12:1),i=M.i%256,q=i&15,b=i>>4,c=s.ch[b],t=M.t,e=i>>1;
   drums(s.dr,t,i);
   // bajo con pegada
@@ -418,7 +423,7 @@ function tick(){if(!AC||!M.s||AC.state!=='running')return;const s=M.s;if(M.t<now
   if(M.mount){const p=[330,0,0,247,330,0,392,0,330,0,0,247,392,392,330,0][q];if(p)bongo(t,p,.85);if(q%2)noise(t,.03,.10,mus,'highpass',5200)}
   if(M.tense&&q%2===0)osc('p12',N(s,(q&4?1:0)+c,2),t,st*.8,.05,mus);
   M.i++;M.t+=st}}
-function play(n){if(M.n===n)return;M.n=n;M.s=n?SONGS[n]:null;M.i=0;M.t=0;M.tense=false;M.fast=false}
+function play(n){if(M.n===n)return;M.n=n;const tr=n==='title'&&TR.a&&!TR.bad;if(tr&&!TR.on&&TR.a.readyState)TR.a.currentTime=0;TR.on=!!tr;if(tr)trGo();M.s=n&&!tr?SONGS[n]:null;M.i=0;M.t=0;M.tense=false;M.fast=false}
 /* ---- efectos ---- */
 const E={};
 const fx=(n,gap,f)=>E[n]=(...a)=>{if(!AC||AC.state!=='running')return;const t=now();if(t-(last[n]||-9)<gap)return;last[n]=t;f(t,...a)};
@@ -487,8 +492,8 @@ fx('evo',.2,t=>{seq(t,[0,4,7,11,12,16,19,23,24,28,31],.05,'p25',.2,{ec:1,d:.2});
 fx('melt',.05,t=>noise(t,.30,.34,sfx,'highpass',2100,{to:5200}));
 /* en una sala en línea el anfitrión anota los sonidos para que suenen igual en las otras pantallas */
 for(const n in E){const f=E[n];if(['ui','move','back','pick','swish','start','no','step','buy','stamp','over','count'].includes(n))continue;E[n]=(...a)=>{rec('S',[[n,...a]]);f(...a)}}
-return{init,play,tick,E,get ok(){return!!AC},set mount(v){M.mount=v},set tense(v){M.tense=v},set fast(v){M.fast=v},get song(){return M.n},
- duck(v){if(AC)lowp.frequency.setTargetAtTime(v?620:16000,now(),.12)},vol(m,s){vol={m,s};if(AC){mus.gain.setTargetAtTime(m*.34,now(),.05);sfx.gain.setTargetAtTime(s*.62,now(),.05)}},pause(p){if(AC)p?AC.suspend():AC.resume()}}
+return{init,load,play,tick,E,TR,get ok(){return!!AC},set mount(v){M.mount=v},set tense(v){M.tense=v},set fast(v){M.fast=v},get song(){return M.n},
+ duck(v){TR.dk=v;if(AC)lowp.frequency.setTargetAtTime(v?620:16000,now(),.12)},vol(m,s){vol={m,s};trGo();if(AC){mus.gain.setTargetAtTime(m*.34,now(),.05);sfx.gain.setTargetAtTime(s*.62,now(),.05)}},pause(p){TR.hid=p;if(p){if(TR.a)TR.a.pause()}else trGo();if(AC)p?AC.suspend():AC.resume()}}
 })(),SFX=SND.E;
 /* ============================================================
    DATOS: sectores, niveles, poderes, mechs y mejoras
@@ -1610,8 +1615,8 @@ async function boot(d){
  const bar=$('load');bar.style.setProperty('--p',.35);const[a,n]=await Promise.all([load(D('art-atlas')),load(D('art-data'))]);ATL=a;bar.style.setProperty('--p',.8);
  const defs={};$('art-meta').textContent.trim().split(';').forEach(s=>{const q=s.split(',');defs[q[0]]=q.slice(1).map(Number)});for(const k in defs)while(defs[k].length<8)defs[k].push(0);
  await new Promise(r=>setTimeout(r,20));if(!GX.init(cv,a,n,defs,96)){$('load').innerHTML='<p>Este navegador no tiene WebGL 2, que el juego necesita para sus gráficos. Prueba con Chrome o Safari actualizados.</p>';return}
- TEAM.forEach((t,i)=>GX.team(i,hexc(t[0]),hexc(t[1])));SND.vol(save.vm,save.vs);GX.warm();if(save.gq===2)GX.quality=0;bar.style.setProperty('--p',1);if(document.fonts)await Promise.race([Promise.all([document.fonts.load('400 20px Bungee'),document.fonts.load('700 20px Rubik'),document.fonts.load('italic 800 20px Barlow')]),new Promise(r=>setTimeout(r,1500))]).catch(()=>0);
- for(const i of['art-atlas','art-data','art-keyB','art-keyM','art-keyF','art-logo','art-bust'])$(i).textContent='';rs=1;resize();gpuMs=GX.bench();quality();{const l=$('load');l.classList.add('off');setTimeout(()=>l.remove(),500)}title();{const m=/sala=([A-Za-z]{4})/.exec(location.hash);if(m){booted=1;NET.join(m[1])}}requestAnimationFrame(loop);if(location.protocol==='file:')Object.assign(window,{BB:{quality,title2:()=>{booted=1;title()},pause,over,lobby,finish,shopOnly,charMenu,ST,NET,STAGES,CTL,edit,onlineMenu,odPress,evolve,blast,connected,absorb,cam,get G(){return G},set auto(v){auto=v},get screen(){return screen},tick,step,newStage,newBattle,duel,save,input,botAI,danger,render,overlay,drawHud,resize,GX,showResults,title,mapMenu,duelMenu,help,opts,results,idx,mkF,ability,startHatch,putBomb,addItem,SND,SFX,kickBomb,explode,set clock(v){clock=v}}})}
+ TEAM.forEach((t,i)=>GX.team(i,hexc(t[0]),hexc(t[1])));SND.vol(save.vm,save.vs);SND.load();GX.warm();if(save.gq===2)GX.quality=0;bar.style.setProperty('--p',1);if(document.fonts)await Promise.race([Promise.all([document.fonts.load('400 20px Bungee'),document.fonts.load('700 20px Rubik'),document.fonts.load('italic 800 20px Barlow')]),new Promise(r=>setTimeout(r,1500))]).catch(()=>0);
+ for(const i of['art-atlas','art-data','art-keyB','art-keyM','art-keyF','art-logo','art-bust'])$(i).textContent='';rs=1;resize();gpuMs=GX.bench();quality();{const l=$('load');l.classList.add('off');setTimeout(()=>l.remove(),500)}title();{const m=/sala=([A-Za-z]{4})/.exec(location.hash);if(m){booted=1;NET.join(m[1])}}requestAnimationFrame(loop);if(location.protocol==='file:')Object.assign(window,{BB:{quality,SND,title2:()=>{booted=1;title()},pause,over,lobby,finish,shopOnly,charMenu,ST,NET,STAGES,CTL,edit,onlineMenu,odPress,evolve,blast,connected,absorb,cam,get G(){return G},set auto(v){auto=v},get screen(){return screen},tick,step,newStage,newBattle,duel,save,input,botAI,danger,render,overlay,drawHud,resize,GX,showResults,title,mapMenu,duelMenu,help,opts,results,idx,mkF,ability,startHatch,putBomb,addItem,SND,SFX,kickBomb,explode,set clock(v){clock=v}}})}
 const hot=window.claude&&window.claude.hot;if(hot&&hot.snapshot)hot.snapshot(()=>({save}));
 const go=d=>boot(d).catch(e=>{console.error(e);const l=$('load');if(l)l.innerHTML='<p>No se pudo cargar el juego. Recarga la página.</p>'});
 addEventListener('DOMContentLoaded',()=>{if(hot&&hot.ready)hot.ready(go);else go(hot&&hot.data)});
